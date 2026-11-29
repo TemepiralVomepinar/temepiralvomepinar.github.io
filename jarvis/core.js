@@ -6,7 +6,7 @@ const DEFAULTS = () => ({
   settings: { key: '', name: '', city: '', voice: 'Charon', shortcuts: '',
     liveModel: 'gemini-3.8-live',
     textModels: 'gemini-3.8-flash, gemini-3.5-flash-lite, gemini-3.1-flash-lite' },
-  todos: [], events: [], shifts: [], exams: [], plan: [], decks: [], memory: [], hours: 3,
+  todos: [], events: [], shifts: [], exams: [], plan: [], decks: [], memory: [], hours: 3, alwaysOn: false,
 });
 
 function normalize(raw) {

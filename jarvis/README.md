@@ -15,4 +15,4 @@ così com'è, senza comandi di build. Non inserire mai la chiave API nei file.
 I dati stanno solo sull'iPad: usa **Esporta backup** ogni tanto.
 
 ## Limiti
-Timer, luminosità, volume, musica e promemoria richiedono i comandi rapidi descritti in Imposta. Non controlla le altre app; azioni sul dispositivo tramite pulsanti e Comandi Rapidi. La voce si chiude se esci dall'app.
+Timer, luminosità, volume, musica e promemoria richiedono i comandi rapidi descritti in Imposta. «Sempre acceso» tiene lo schermo attivo e riconnette la voce finché Jarvis è in primo piano. Non controlla le altre app; azioni sul dispositivo tramite pulsanti e Comandi Rapidi. La voce si chiude se esci dall'app.

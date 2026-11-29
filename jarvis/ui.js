@@ -293,7 +293,7 @@ $('#import').onchange = async ev => {
     db.events = db.events.filter(e => validDate(e.date)); db.exams = db.exams.filter(e => validDate(e.date));
     db.shifts = db.shifts.filter(s => validDate(s.date) && validTime(s.start) && validTime(s.end));
     db.plan = db.plan.filter(d => validDate(d.date) && Array.isArray(d.tasks)); db.decks = db.decks.filter(d => Array.isArray(d.cards));
-    save(); loadSettings(); toast('Backup importato.');
+    save(); loadSettings(); showAlways(); toast('Backup importato.');
   } catch { toast('Questo file non è un backup di Jarvis.'); }
 };
 $('#wipe').onclick = () => {

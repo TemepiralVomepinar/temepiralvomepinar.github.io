@@ -29,6 +29,7 @@
       <div id="hud-top"><span id="clock"></span><span id="status">OFFLINE</span></div>
       <button id="orb" aria-label="Parla con Jarvis"><canvas id="orb-canvas"></canvas></button>
       <p id="hint">Tocca la sfera per parlare</p>
+      <button id="always" class="btn ghost" type="button" aria-pressed="false">Sempre acceso: no</button>
       <div id="captions" aria-live="polite"></div>
       <div id="actions"></div>
       <form id="ask">
@@ -159,6 +160,7 @@
   </div>
 </div>
 <div id="toast" role="status"></div>
+<button id="dim" hidden aria-label="Riattiva lo schermo"><span id="dim-box"><b id="dim-clock"></b><small id="dim-state"></small></span></button>
 
 <script src="vendor/marked.min.js"></script>
 <script src="vendor/purify.min.js"></script>

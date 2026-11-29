@@ -3,6 +3,23 @@
 
 const LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 let live = null; // sessione attiva
+let wanted = false; // l'utente vuole la voce accesa
+let lock = null, lastActivity = Date.now();
+
+/* Schermo acceso durante la voce, e sempre in modalità «sempre acceso». */
+let locking = false;
+async function keepAwake() {
+  const need = () => !document.hidden && (db.alwaysOn || live);
+  if (!need()) { lock?.release().catch(() => {}); lock = null; return; }
+  if ((lock && !lock.released) || locking || !navigator.wakeLock) return;
+  locking = true;
+  try { const l = await navigator.wakeLock.request('screen'); if (need()) lock = l; else l.release(); }
+  catch { /* non concesso: si riprova più tardi */ }
+  finally { locking = false; }
+}
+
+// Errori che non si risolvono riprovando.
+const fatalClose = ev => /api.?key|quota|permission|billing|not found|not supported|unauth|exceeded/i.test(ev.reason || '') || [1007, 1008].includes(ev.code);
 
 function setState(state, hint) {
   document.body.dataset.state = state;
@@ -23,18 +40,27 @@ function to16k(input, rate) {
   return out;
 }
 
-async function startVoice() {
+async function startVoice(resumed = false) {
   if (live) return;
+  wanted = true; wake();
   if (!db.settings.key) { toast('Inserisci prima la chiave Gemini.'); goTab('settings'); return; }
   if (!navigator.mediaDevices?.getUserMedia) { toast('Microfono non disponibile: serve Safari con indirizzo https.'); return; }
-  const s = live = { sources: new Set(), playAt: 0, handle: null, retries: 0, ready: false, level: 0, lines: {} };
+  const s = live = { sources: new Set(), playAt: 0, handle: null, retries: 0, ready: false, level: 0, lines: {}, everReady: false };
   setState('connecting');
   try {
     // L'audio va creato subito dopo il tocco, altrimenti Safari lo blocca.
     s.ctx = new AudioContext();
-    s.ctx.resume();
+    const resuming = s.ctx.resume().catch(() => {});
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     if (live !== s) return release(s);
+    // Al rientro, senza un tocco, Safari può non far ripartire l'audio.
+    if (resumed) {
+      await Promise.race([resuming, new Promise(ok => setTimeout(ok, 1500))]);
+      if (live !== s) return release(s);
+      if (s.ctx.state !== 'running') return stopVoice('Tocca la sfera per riprendere la voce.');
+    }
+    s.stream.getAudioTracks().forEach(t => { t.onended = () => { if (live === s) stopVoice('Il microfono si è interrotto. Tocca la sfera per riprendere.'); }; });
+    s.ctx.onstatechange = () => { if (live === s && !document.hidden && s.ctx.state !== 'running') s.ctx.resume().catch(() => {}); };
     await s.ctx.audioWorklet.addModule('mic-worklet.js');
     if (live !== s) return release(s);
     s.meter = s.ctx.createAnalyser(); s.meter.fftSize = 256;
@@ -49,7 +75,7 @@ async function startVoice() {
       if (!s.ready || s.ws.readyState !== 1 || s.ws.bufferedAmount > 1e6) return;
       send(s, { realtimeInput: { audio: { data: b64(new Uint8Array(to16k(data, s.ctx.sampleRate).buffer)), mimeType: 'audio/pcm;rate=16000' } } });
     };
-    navigator.wakeLock?.request('screen').then(l => { if (live === s) s.lock = l; else l.release(); }).catch(() => {});
+    keepAwake();
     connect(s);
   } catch (e) {
     if (live === s) stopVoice(e.name === 'NotAllowedError' ? 'Microfono negato: abilitalo nelle impostazioni di Safari.' : 'Non riesco ad avviare l\'audio: ' + e.message);
@@ -83,24 +109,30 @@ function connect(s) {
     clearTimeout(timer);
     if (live !== s || s.ws !== ws) return;
     const wasReady = s.ready; s.ready = false;
-    if ((wasReady || s.retries) && s.retries < 3) { s.retries++; setState('connecting'); setTimeout(() => { if (live === s) connect(s); }, 700 * s.retries); }
-    else stopVoice(`Collegamento chiuso${ev.reason ? ': ' + ev.reason : '. Controlla chiave, modello e rete.'}`);
+    if (wasReady && Date.now() - s.readyAt > 10000) s.retries = 0;
+    // Un riferimento di ripresa scaduto non deve bloccare la riconnessione.
+    const staleHandle = !wasReady && s.handle;
+    if (staleHandle) s.handle = null;
+    const again = staleHandle || (!fatalClose(ev) && s.everReady && (db.alwaysOn || s.retries < 3));
+    if (again) { s.retries++; setState('connecting'); silence(s); setTimeout(() => { if (live === s && s.ws === ws) connect(s); }, Math.min(30000, 700 * 2 ** (s.retries - 1))); }
+    else { wanted = false; stopVoice(`Collegamento chiuso${ev.reason ? ': ' + ev.reason : '. Controlla chiave, modello e rete.'}`); }
   };
 }
 
 function handle(s, m) {
-  if (m.setupComplete) { s.ready = true; s.retries = 0; setState('listening'); if (attachment) tellAttachment(); }
+  if (m.setupComplete) { const first = !s.everReady; s.ready = s.everReady = true; s.readyAt = Date.now(); setState('listening'); if (first && attachment) tellAttachment(); }
   if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) s.handle = m.sessionResumptionUpdate.newHandle;
   if (m.goAway) { const old = s.ws; s.ws = null; old.onclose = null; old.close(); connect(s); return; }
   const c = m.serverContent;
   if (c) {
+    if (c.inputTranscription?.text || c.modelTurn) wake();
     if (c.interrupted) silence(s);
     for (const p of c.modelTurn?.parts || []) if (p.inlineData?.data) play(s, p.inlineData.data);
     if (c.inputTranscription?.text) line(s, 'me', c.inputTranscription.text);
     if (c.outputTranscription?.text) line(s, 'jarvis', c.outputTranscription.text);
     if (c.turnComplete || c.interrupted) s.lines = {};
   }
-  if (m.toolCall) runCalls(s, m.toolCall.functionCalls || []);
+  if (m.toolCall) { wake(); runCalls(s, m.toolCall.functionCalls || []); }
   if (m.toolCallCancellation) (s.cancelled ||= new Set(), m.toolCallCancellation.ids?.forEach(i => s.cancelled.add(i)));
 }
 
@@ -142,13 +174,12 @@ function release(s) {
   if (s.node) s.node.port.onmessage = null;
   s.stream?.getTracks().forEach(t => t.stop());
   silence({ ...s, ready: false });
-  s.lock?.release().catch(() => {});
   if (s.ctx && s.ctx.state !== 'closed') s.ctx.close().catch(() => {});
 }
 
 function stopVoice(reason) {
   const s = live; if (!s) return;
-  live = null; release(s); setState('off');
+  live = null; release(s); setState('off'); wake(); keepAwake();
   if (reason) caption('sys', reason);
 }
 
@@ -158,9 +189,43 @@ function tellAttachment() {
 window.onAttachment = tellAttachment;
 window.sendToVoice = text => { if (!live?.ready) return false; silence(live); send(live, { realtimeInput: { text } }); return true; };
 
-$('#orb').onclick = () => (live ? stopVoice() : startVoice());
+$('#orb').onclick = () => { if (live) { wanted = false; stopVoice(); } else startVoice(); };
 // iPadOS sospende il microfono quando si cambia app: chiudiamo in modo pulito.
-document.addEventListener('visibilitychange', () => { if (document.hidden && live) stopVoice('Voce in pausa: sei uscito da Jarvis. Tocca la sfera per riprendere.'); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (live) stopVoice('Voce in pausa: sei uscito da Jarvis.'); return; }
+  wake(); keepAwake();
+  if (db.alwaysOn && wanted && !live) startVoice(true);
+});
+
+/* ---------- Sempre acceso ---------- */
+const IDLE_MS = 120000;
+function wake() { lastActivity = Date.now(); const d = $('#dim'); if (d) d.hidden = true; }
+function showAlways() {
+  $('#always').textContent = `Sempre acceso: ${db.alwaysOn ? 'sì' : 'no'}`;
+  $('#always').setAttribute('aria-pressed', String(db.alwaysOn));
+}
+$('#always').onclick = () => {
+  db.alwaysOn = !db.alwaysOn; save(); showAlways(); wake();
+  if (db.alwaysOn) { toast('Tieni Jarvis aperto e l\u2019iPad in carica. L\u2019audio va a Google finché la voce è accesa.'); if (!live) startVoice(); }
+  keepAwake();
+};
+// Dopo due minuti di silenzio lo schermo si attenua; la voce resta in ascolto.
+function idleCheck(now = Date.now()) {
+  keepAwake();
+  const d = $('#dim');
+  if (!db.alwaysOn || now - lastActivity < IDLE_MS || !$('#sheet').hidden) { d.hidden = true; return; }
+  d.hidden = false;
+  $('#dim-clock').textContent = new Date(now).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  $('#dim-state').textContent = live ? $('#status').textContent : 'VOCE SPENTA';
+  const step = Math.floor(now / 60000);
+  $('#dim-box').style.transform = `translate(${(step % 5 - 2) * 40}px, ${(step % 7 - 3) * 40}px)`;
+}
+setInterval(idleCheck, 10000);
+$('#dim').onclick = wake;
+document.addEventListener('pointerdown', () => { if ($('#dim').hidden) lastActivity = Date.now(); });
+document.addEventListener('keydown', wake);
+showAlways(); keepAwake();
+if (db.alwaysOn) caption('sys', 'Sempre acceso attivo: tocca la sfera per avviare la voce.');
 
 /* ---------- Sfera ---------- */
 const canvas = $('#orb-canvas'), g = canvas.getContext('2d');

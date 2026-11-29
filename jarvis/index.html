@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com https://api.open-meteo.com https://geocoding-api.open-meteo.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="theme-color" content="#040912">
+<title>Jarvis</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="vendor/katex.min.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<nav id="nav">
+  <button data-tab="home" class="on"><span>◉</span>Jarvis</button>
+  <button data-tab="study"><span>∑</span>Studio</button>
+  <button data-tab="day"><span>☰</span>Giornata</button>
+  <button data-tab="settings"><span>⚙</span>Imposta</button>
+</nav>
+
+<main>
+  <section id="tab-home" class="tab on">
+    <div class="stage">
+      <div id="hud-top"><span id="clock"></span><span id="status">OFFLINE</span></div>
+      <button id="orb" aria-label="Parla con Jarvis"><canvas id="orb-canvas"></canvas></button>
+      <p id="hint">Tocca la sfera per parlare</p>
+      <div id="captions" aria-live="polite"></div>
+      <div id="actions"></div>
+      <form id="ask">
+        <label class="icon-btn" title="Foto o PDF">＋<input type="file" class="file-in" accept="image/*,application/pdf" hidden></label>
+        <input id="ask-text" type="text" placeholder="Oppure scrivi…" autocomplete="off">
+        <button class="icon-btn" aria-label="Invia">➤</button>
+      </form>
+      <div class="attach-chip" hidden></div>
+    </div>
+    <aside id="today"></aside>
+  </section>
+
+  <section id="tab-study" class="tab">
+    <div class="card">
+      <h2>Materiale</h2>
+      <p class="muted">Carica la foto di un esercizio, o un PDF di appunti. Poi scegli cosa fare.</p>
+      <div class="row">
+        <label class="btn">Foto o PDF<input type="file" class="file-in" accept="image/*,application/pdf" hidden></label>
+        <label class="btn ghost">Scatta foto<input type="file" class="file-in" accept="image/*" capture="environment" hidden></label>
+      </div>
+      <div class="attach-chip" hidden></div>
+      <textarea id="topic" rows="3" placeholder="Argomento o domanda (es. limiti notevoli)"></textarea>
+      <div class="row">
+        <button class="btn" data-study="explain">Spiega passo passo</button>
+        <button class="btn ghost" data-study="exercise">Dammi un esercizio</button>
+        <button class="btn ghost" data-study="quiz">Quiz</button>
+        <button class="btn ghost" data-study="cards">Flashcard</button>
+      </div>
+    </div>
+    <div class="card" id="decks-card"><h2>Ripasso</h2><div id="decks"></div></div>
+    <div class="card">
+      <h2>Esami</h2>
+      <form id="exam-form" class="grid">
+        <input name="name" placeholder="Materia" required>
+        <input name="date" type="date" required>
+        <input name="topics" placeholder="Argomenti, separati da virgole" class="wide">
+        <button class="btn">Aggiungi</button>
+      </form>
+      <ul id="exams" class="list"></ul>
+      <div class="row">
+        <label class="muted">Ore di studio al giorno <input id="hours" type="number" min="0.5" max="14" step="0.5" value="3"></label>
+        <button class="btn" id="plan-btn">Crea il piano</button>
+      </div>
+      <div id="plan"></div>
+    </div>
+  </section>
+
+  <section id="tab-day" class="tab">
+    <div class="card"><h2>Meteo</h2><div id="weather" class="muted">Imposta la città nelle impostazioni.</div></div>
+    <div class="card">
+      <h2>Cose da fare</h2>
+      <form id="todo-form" class="grid"><input name="text" placeholder="Nuova cosa da fare" class="wide" required><button class="btn">Aggiungi</button></form>
+      <ul id="todos" class="list"></ul>
+    </div>
+    <div class="card">
+      <h2>Agenda</h2>
+      <form id="event-form" class="grid">
+        <input name="title" placeholder="Impegno" required>
+        <input name="date" type="date" required>
+        <input name="start" type="time" aria-label="Inizio">
+        <button class="btn">Aggiungi</button>
+      </form>
+      <ul id="events" class="list"></ul>
+    </div>
+    <div class="card">
+      <h2>Turni di lavoro</h2>
+      <form id="shift-form" class="grid">
+        <input name="date" type="date" required>
+        <input name="start" type="time" required aria-label="Inizio">
+        <input name="end" type="time" required aria-label="Fine">
+        <button class="btn">Aggiungi</button>
+      </form>
+      <p id="shift-total" class="muted"></p>
+      <ul id="shifts" class="list"></ul>
+    </div>
+  </section>
+
+  <section id="tab-settings" class="tab">
+    <form id="settings" class="card">
+      <h2>Collegamento</h2>
+      <label>Chiave API Gemini<input name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incollala qui"></label>
+      <p class="muted">Si crea in Google AI Studio (aistudio.google.com). Resta salvata solo su questo iPad e viene inviata solo a Google. Con il piano gratuito Google può usare ciò che invii per migliorare i suoi servizi: non caricare dati riservati.</p>
+      <h2>Tu</h2>
+      <label>Come ti chiami<input name="name"></label>
+      <label>Città per il meteo<input name="city"></label>
+      <label>Voce<select name="voice"><option>Charon</option><option>Puck</option><option>Kore</option><option>Fenrir</option><option>Aoede</option></select></label>
+      <label>I tuoi comandi rapidi (un nome per riga)<textarea name="shortcuts" rows="4" placeholder="Luci camera&#10;Modalità studio"></textarea></label>
+      <details><summary>Modelli (cambiali solo se Google li ritira)</summary>
+        <label>Voce in tempo reale<input name="liveModel"></label>
+        <label>Testo, foto e quiz (in ordine, separati da virgole)<input name="textModels"></label>
+      </details>
+      <button class="btn">Salva</button>
+      <button class="btn ghost" type="button" id="test-key">Prova la chiave</button>
+      <p id="settings-msg" role="status"></p>
+    </form>
+    <div class="card">
+      <h2>Azioni sull’iPad</h2>
+      <p class="muted">Ogni azione usa un comando rapido che prepari una volta: in <b>Comandi Rapidi</b> tocca ＋, dagli esattamente il nome indicato, aggiungi i passaggi e spunta «Creato». Con «Prova» controlli che funzioni. I nomi delle azioni possono variare leggermente: cercali per parola chiave.</p>
+      <div id="standard"></div>
+      <p class="muted">Scene di Casa o altro: crea un comando per ognuna e scrivine il nome tra i tuoi comandi rapidi, qui sopra. Mappe, messaggi, WhatsApp e FaceTime funzionano senza comandi.</p>
+    </div>
+    <div class="card">
+      <h2>Chiamalo per nome</h2>
+      <ol>
+        <li>In <b>Comandi Rapidi</b> crea <b>Apri Jarvis</b> con l’azione <b>Apri URL</b> e questo indirizzo: <b id="own-url"></b></li>
+        <li>Vai in Impostazioni → Accessibilità → <b>Vocal Shortcuts</b> (il nome può essere tradotto) e configurala.</li>
+        <li>Aggiungi la frase <b>Jarvis</b> e collegala al comando «Apri Jarvis».</li>
+        <li>Di’ «Jarvis», poi tocca la sfera.</li>
+      </ol>
+      <p class="muted">Si apre in Safari: usa sempre Safari, perché l’icona sulla Home tiene chiave e dati separati.</p>
+    </div>
+    <div class="card">
+      <h2>Memoria e dati</h2>
+      <ul id="memory" class="list"></ul>
+      <div class="row">
+        <button class="btn ghost" id="export">Esporta backup</button>
+        <label class="btn ghost">Importa backup<input type="file" id="import" accept="application/json,.json" hidden></label>
+        <button class="btn danger" id="wipe">Cancella tutto</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="sheet" hidden>
+  <div class="sheet-box">
+    <header><h2 id="sheet-title"></h2><div><button class="icon-btn" id="sheet-print" title="Stampa o salva PDF">⎙</button><button class="icon-btn" id="sheet-close" aria-label="Chiudi">✕</button></div></header>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/purify.min.js"></script>
+<script src="vendor/katex.min.js"></script>
+<script src="core.js"></script>
+<script src="ui.js"></script>
+<script src="voice.js"></script>
+</body>
+</html>

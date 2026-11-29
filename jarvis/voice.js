@@ -187,6 +187,7 @@ function tellAttachment() {
   if (live?.ready) send(live, { realtimeInput: { text: `[Ho caricato il file «${attachment.name}». Per leggerlo usa analizza_file. Conferma in poche parole.]` } });
 }
 window.onAttachment = tellAttachment;
+window.tellVoice = text => { if (!live?.ready) return false; send(live, { realtimeInput: { text } }); return true; };
 window.sendToVoice = text => { if (!live?.ready) return false; silence(live); send(live, { realtimeInput: { text } }); return true; };
 
 $('#orb').onclick = () => { if (live) { wanted = false; stopVoice(); } else startVoice(); };

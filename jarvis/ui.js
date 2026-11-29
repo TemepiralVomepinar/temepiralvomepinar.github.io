@@ -19,11 +19,7 @@ function toast(msg) {
 
 /* ---------- Markdown + formule ---------- */
 function rich(text) {
-  const math = [];
-  const src = String(text).replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$((?:\\.|[^$\\\n])+?)\$/g, (m, a, b, c, d) => {
-    math.push({ tex: a ?? b ?? c ?? d, display: a !== undefined || b !== undefined });
-    return `@@M${math.length - 1}@@`;
-  });
+  const { src, math } = hideMath(text);
   const html = DOMPurify.sanitize(marked.parse(src), { FORBID_TAGS: ['img', 'style', 'form', 'input', 'iframe'], FORBID_ATTR: ['style'] });
   const box = el('div'); box.innerHTML = html.replace(/@@M(\d+)@@/g, (m, i) => math[i] ? katex.renderToString(math[i].tex, { displayMode: math[i].display, throwOnError: false, trust: false }) : m);
   box.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
@@ -32,6 +28,7 @@ function rich(text) {
 
 /* ---------- Finestra di studio ---------- */
 function openSheet(title, ...nodes) {
+  $('#sheet').classList.remove('doc');
   $('#sheet-title').textContent = title;
   $('#sheet-body').replaceChildren(...nodes);
   $('#sheet').hidden = false;
@@ -40,6 +37,61 @@ function openSheet(title, ...nodes) {
 const showText = (title, text) => openSheet(title, rich(text));
 $('#sheet-close').onclick = () => { $('#sheet').hidden = true; };
 $('#sheet-print').onclick = () => window.print();
+
+/* ---------- Documenti e fonti ---------- */
+const sourceList = sources => el('ol', {}, ...sources.filter(s => webLink(s.url)).map(s => el('li', {}, el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', textContent: s.title }))));
+// I suggerimenti di Google vanno mostrati così come arrivano: in un riquadro isolato, senza script.
+function searchWidget(html) {
+  if (!html) return null;
+  const f = el('iframe', { className: 'search-widget no-print', title: 'Ricerche suggerite da Google' });
+  f.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+  f.srcdoc = html.replace(/<a /g, '<a target="_blank" rel="noopener" ');
+  return f;
+}
+function addSources(query, r) {
+  if (!r.sources?.length) return;
+  const b = el('button', { className: 'btn ghost', textContent: `Fonti della ricerca (${r.engine})` });
+  b.onclick = () => openSheet(query, sourceList(r.sources), ...(r.widget ? [searchWidget(r.widget)] : []));
+  pushAction(b);
+}
+
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  el('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function showDoc(doc) {
+  const word = el('button', { className: 'btn', textContent: 'Word', onclick: () => { try { download(docxBlob(doc), fileName(doc)); } catch { toast('Non riesco a creare il file Word.'); } } });
+  const pdf = el('button', { className: 'btn', textContent: 'PDF / Stampa', onclick: () => window.print() });
+  const row = el('div', { className: 'row no-print' }, word, pdf);
+  if (navigator.canShare?.({ files: [new File([''], 'a.docx', { type: DOCX_TYPE })] }))
+    row.append(el('button', { className: 'btn ghost', textContent: 'Condividi / Salva su File', onclick: async () => {
+      try { await navigator.share({ files: [new File([docxBlob(doc)], fileName(doc), { type: DOCX_TYPE })] }); }
+      catch (e) { if (e.name !== 'AbortError') toast('Condivisione non riuscita: usa il pulsante Word.'); }
+    } }));
+  const article = rich(docMarkdown(doc)); article.className = 'document';
+  article.querySelectorAll('blockquote').forEach(q => { const kind = boxKind(q); if (kind) q.dataset.box = kind; });
+  openSheet('Documento', row, ...(doc.warnings || []).map(w => el('p', { className: 'warning no-print', textContent: w })), article,
+    ...[searchWidget(doc.widget)].filter(Boolean));
+  $('#sheet').classList.add('doc');
+}
+// Il nome del PDF salvato segue il titolo della pagina.
+addEventListener('beforeprint', () => { const h = $('#sheet.doc:not([hidden]) .document h1'); if (h) document.title = h.textContent; });
+addEventListener('afterprint', () => { document.title = 'Jarvis'; });
+
+function docStatus(text, working = false) { $('#doc-status').textContent = text; $('#doc-create').disabled = working; }
+function docReady(doc) {
+  window.wake?.();
+  if ($('#sheet').hidden) showDoc(doc);
+  else pushAction(el('button', { className: 'btn', textContent: `Apri «${doc.title}»`, onclick: () => showDoc(doc) }));
+  caption('sys', `Documento pronto: «${doc.title}». Lo trovi in Documenti.`);
+  window.tellVoice?.(`[Il documento «${doc.title}» è pronto, salvato nella scheda Documenti. ${doc.warnings.join(' ')} Avvisa in poche parole.]`);
+}
+function docFailed(e) {
+  toast(e.message); caption('sys', `Documento non creato: ${e.message}`);
+  window.tellVoice?.(`[La creazione del documento è fallita: ${e.message} Dillo in poche parole.]`);
+}
 
 function showQuiz(qs, i = 0, score = 0) {
   if (i >= qs.length) return openSheet('Risultato', el('p', { textContent: `${score} su ${qs.length} corrette.` }));
@@ -127,6 +179,11 @@ function render() {
     const open = el('button', { className: 'btn ghost', textContent: due ? `Ripassa (${due})` : 'In pari', disabled: !due, onclick: () => showCards(d) });
     return item(d.name, { extra: open, remove: () => { if (confirm(`Eliminare il mazzo «${d.name}»?`)) del('decks', d.id)(); } });
   }), 'Nessun mazzo: creane uno con «Flashcard».');
+  fill('#docs', db.docs.map(d => item(`${d.title} · ${niceDate(d.created)}`, {
+    extra: el('button', { className: 'btn ghost', textContent: 'Apri', onclick: () => showDoc(d) }),
+    remove: () => { if (confirm(`Eliminare il documento «${d.title}»?`)) del('docs', d.id)(); } })), 'Ancora nessun documento.');
+  $('#doc-engine').textContent = db.settings.searchKey ? 'Ricerca: tutto il web (Tavily).'
+    : 'Senza chiave Tavily la ricerca può limitarsi a Wikipedia: la aggiungi in Imposta.';
   fill('#memory', db.memory.map(m => item(m.text, { remove: del('memory', m.id) })), 'Jarvis non ha ancora nulla da ricordare.');
 
   const block = (title, lines) => [el('h3', { textContent: title }), ...(lines.length ? lines : ['—']).map(l => el('p', { textContent: l }))];
@@ -183,6 +240,13 @@ $$('[data-study]').forEach(b => { b.onclick = () => busy(b, async () => {
     ? `Spiega passo passo, con un esempio svolto, il contenuto ${about}. Se è un esercizio, risolvilo motivando ogni passaggio.`
     : `Proponi un esercizio da esame ${about}. Dai solo il testo, poi in fondo sotto il titolo "Soluzione" lo svolgimento.`));
 }); });
+
+$('#doc-form').onsubmit = ev => {
+  ev.preventDefault();
+  const f = ev.target.elements;
+  try { startDoc({ request: f.request.value, type: f.type.value, web: f.web.checked }); }
+  catch (e) { toast(e.message); }
+};
 
 /* ---------- Allegati ---------- */
 const MAX_FILE = 14 * 1024 * 1024;
@@ -265,7 +329,7 @@ function loadSettings() {
 }
 function readSettings() {
   const f = Object.fromEntries(new FormData($('#settings')));
-  Object.assign(db.settings, f, { key: f.key.trim() });
+  Object.assign(db.settings, f, { key: f.key.trim(), searchKey: f.searchKey.trim() });
   const d = DEFAULTS().settings;
   for (const k of ['liveModel', 'textModels']) if (!db.settings[k].trim()) db.settings[k] = d[k];
   save(); loadSettings();
@@ -276,8 +340,14 @@ $('#test-key').onclick = e => busy(e.target, async () => {
   try { await gemini({ contents: [{ role: 'user', parts: [{ text: 'Rispondi solo: ok' }] }] }); msg.textContent = 'La chiave funziona.'; }
   catch (err) { msg.textContent = err.message; }
 });
+$('#test-search').onclick = e => busy(e.target, async () => {
+  readSettings(); const msg = $('#settings-msg'); msg.textContent = '';
+  if (!db.settings.searchKey) { msg.textContent = 'Inserisci prima la chiave Tavily.'; return; }
+  try { await tavily('notizie di oggi'); msg.textContent = 'La ricerca web funziona.'; }
+  catch (err) { msg.textContent = err.message; }
+});
 $('#export').onclick = () => {
-  const copy = { ...db, settings: { ...db.settings, key: '' } }; // il backup non contiene la chiave
+  const copy = { ...db, settings: { ...db.settings, key: '', searchKey: '' } }; // il backup non contiene le chiavi
   const url = URL.createObjectURL(new Blob([JSON.stringify(copy, null, 2)], { type: 'application/json' }));
   el('a', { href: url, download: `jarvis-backup-${isoDay()}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -288,16 +358,18 @@ $('#import').onchange = async ev => {
     const raw = JSON.parse(await file.text());
     if (!raw || !Array.isArray(raw.todos) || !raw.settings) throw new Error();
     if (!confirm('Sostituire i dati attuali con quelli del backup?')) return;
-    const key = db.settings.key; db = normalize(raw); db.settings.key = key;
+    const { key, searchKey } = db.settings; db = normalize(raw); Object.assign(db.settings, { key, searchKey });
     // scarta le voci rovinate
     db.events = db.events.filter(e => validDate(e.date)); db.exams = db.exams.filter(e => validDate(e.date));
     db.shifts = db.shifts.filter(s => validDate(s.date) && validTime(s.start) && validTime(s.end));
     db.plan = db.plan.filter(d => validDate(d.date) && Array.isArray(d.tasks)); db.decks = db.decks.filter(d => Array.isArray(d.cards));
+    db.docs = db.docs.filter(d => typeof d.title === 'string' && typeof d.body === 'string' && validDate(d.created) && Array.isArray(d.sources) && d.sources.every(x => x && typeof x === 'object'))
+      .map(d => ({ ...d, warnings: Array.isArray(d.warnings) ? d.warnings : [], widget: typeof d.widget === 'string' ? d.widget : '' }));
     save(); loadSettings(); showAlways(); toast('Backup importato.');
   } catch { toast('Questo file non è un backup di Jarvis.'); }
 };
 $('#wipe').onclick = () => {
-  if (!confirm('Cancellare tutti i dati di Jarvis da questo iPad, chiave compresa?')) return;
+  if (!confirm('Cancellare tutti i dati di Jarvis da questo iPad, chiavi comprese?')) return;
   localStorage.removeItem(STORE_KEY); location.reload();
 };
 

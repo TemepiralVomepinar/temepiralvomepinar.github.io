@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com https://api.open-meteo.com https://geocoding-api.open-meteo.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.tavily.com https://it.wikipedia.org https://en.wikipedia.org; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,6 +19,7 @@
 <nav id="nav">
   <button data-tab="home" class="on"><span>◉</span>Jarvis</button>
   <button data-tab="study"><span>∑</span>Studio</button>
+  <button data-tab="docs"><span>▤</span>Documenti</button>
   <button data-tab="day"><span>☰</span>Giornata</button>
   <button data-tab="settings"><span>⚙</span>Imposta</button>
 </nav>
@@ -77,6 +78,23 @@
     </div>
   </section>
 
+  <section id="tab-docs" class="tab">
+    <form id="doc-form" class="card">
+      <h2>Nuovo documento</h2>
+      <textarea name="request" rows="4" required placeholder="Che cosa ti serve? Puoi incollare anche dei link. Es. appunti sul secondo principio della termodinamica"></textarea>
+      <label>Tipo<select name="type"><option value="appunti">Appunti di studio</option><option value="riassunto">Riassunto</option><option value="ricerca">Ricerca o relazione</option><option value="libero">Altro documento</option></select></label>
+      <label class="check"><input type="checkbox" name="web" checked>Cerca sul web</label>
+      <p id="doc-engine" class="muted"></p>
+      <div class="row">
+        <label class="btn ghost">Aggiungi foto o PDF<input type="file" class="file-in" accept="image/*,application/pdf" hidden></label>
+        <button class="btn" id="doc-create">Crea il documento</button>
+      </div>
+      <div class="attach-chip" hidden></div>
+      <p id="doc-status" role="status"></p>
+    </form>
+    <div class="card"><h2>I tuoi documenti</h2><ul id="docs" class="list"></ul></div>
+  </section>
+
   <section id="tab-day" class="tab">
     <div class="card"><h2>Meteo</h2><div id="weather" class="muted">Imposta la città nelle impostazioni.</div></div>
     <div class="card">
@@ -112,6 +130,8 @@
       <h2>Collegamento</h2>
       <label>Chiave API Gemini<input name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incollala qui"></label>
       <p class="muted">Si crea in Google AI Studio (aistudio.google.com). Resta salvata solo su questo iPad e viene inviata solo a Google. Con il piano gratuito Google può usare ciò che invii per migliorare i suoi servizi: non caricare dati riservati.</p>
+      <label>Chiave ricerca web Tavily (facoltativa)<input name="searchKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="tvly-…"></label>
+      <p class="muted">Serve per cercare in tutto il web: con la chiave Gemini gratuita la ricerca Google non è inclusa. Account gratuito su <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">app.tavily.com</a> (1.000 crediti al mese, senza carta). La chiave resta su questo iPad; le ricerche vengono inviate a Tavily.</p>
       <h2>Tu</h2>
       <label>Come ti chiami<input name="name"></label>
       <label>Città per il meteo<input name="city"></label>
@@ -123,6 +143,7 @@
       </details>
       <button class="btn">Salva</button>
       <button class="btn ghost" type="button" id="test-key">Prova la chiave</button>
+      <button class="btn ghost" type="button" id="test-search">Prova la ricerca</button>
       <p id="settings-msg" role="status"></p>
     </form>
     <div class="card">
@@ -166,6 +187,7 @@
 <script src="vendor/purify.min.js"></script>
 <script src="vendor/katex.min.js"></script>
 <script src="core.js"></script>
+<script src="docs.js"></script>
 <script src="ui.js"></script>
 <script src="voice.js"></script>
 </body>
